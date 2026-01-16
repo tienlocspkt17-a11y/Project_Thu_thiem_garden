@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Admin Dashboard - WebGIS</title>
+    <link rel="stylesheet" href="css/bootstrap.css">
+    <style>
+        body { background-color: #f8f9fa; }
+        .stat-card { border-left: 5px solid; }
+        .border-primary { border-color: #0d6efd !important; }
+        .border-success { border-color: #198754 !important; }
+        .border-warning { border-color: #ffc107 !important; }
+        .border-danger { border-color: #dc3545 !important; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-dark bg-dark px-4 mb-4">
+        <span class="navbar-brand mb-0 h1">🛡️ Admin Control Panel</span>
+        <button class="btn btn-outline-light btn-sm" onclick="logout()">Đăng xuất</button>
+    </nav>
+
+    <div class="container-fluid px-4">
+        
+        <div class="row mb-4">
+            <div class="col-md-3">
+                <div class="card stat-card border-primary shadow-sm">
+                    <div class="card-body">
+                        <h6 class="text-muted">Tổng Căn Hộ</h6>
+                        <h3 id="statTotal">...</h3>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card stat-card border-success shadow-sm">
+                    <div class="card-body">
+                        <h6 class="text-muted">Căn Hộ Trống</h6>
+                        <h3 id="statEmpty">...</h3>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card stat-card border-danger shadow-sm">
+                    <div class="card-body">
+                        <h6 class="text-muted">Yêu Cầu Mới</h6>
+                        <h3 id="statReq" class="text-danger fw-bold">...</h3>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card stat-card border-warning shadow-sm">
+                    <div class="card-body">
+                        <h6 class="text-muted">Xe Chờ Duyệt</h6>
+                        <h3 id="statVeh" class="text-warning fw-bold">...</h3>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="card shadow-sm mb-4">
+                    <div class="card-header bg-white fw-bold">📋 Danh sách Yêu Cầu / Báo Sự Cố</div>
+                    <div class="card-body p-0">
+                        <table class="table table-hover mb-0 align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Căn hộ</th>
+                                    <th>Nội dung</th>
+                                    <th>Trạng thái</th>
+                                    <th>Hành động</th>
+                                </tr>
+                            </thead>
+                            <tbody id="requestTable">
+                                <tr><td colspan="4" class="text-center">Đang tải...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="card shadow-sm">
+                    <div class="card-header bg-white fw-bold text-danger">🚧 Duyệt Đăng Ký Xe</div>
+                    <div class="card-body p-0">
+                        <ul class="list-group list-group-flush" id="vehicleList">
+                            <li class="list-group-item text-center">Đang tải...</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script src="js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Check quyền Admin
+        const role = localStorage.getItem('user_role');
+        if(role !== 'admin') {
+            alert("Bạn không có quyền truy cập trang này!");
+            window.location.href = "index.html";
+        }
+
+        // Init
+        loadStats();
+        loadRequests();
+        loadPendingVehicles();
+
+        // 1. Tải Thống kê
+        async function loadStats() {
+            const res = await fetch('http://localhost:3000/api/admin/stats');
+            const data = await res.json();
+            document.getElementById('statTotal').innerText = data.total_apts;
+            document.getElementById('statEmpty').innerText = data.empty_apts;
+            document.getElementById('statReq').innerText = data.pending_requests;
+            document.getElementById('statVeh').innerText = data.pending_vehicles;
+        }
+
+        // 2. Tải Danh sách Yêu cầu
+        async function loadRequests() {
+            const res = await fetch('http://localhost:3000/api/admin/requests');
+            const data = await res.json();
+            const tbody = document.getElementById('requestTable');
+            tbody.innerHTML = "";
+
+            data.forEach(req => {
+                let badge = '';
+                let actions = '';
+
+                if(req.status === 'New') {
+                    badge = '<span class="badge bg-danger">Mới</span>';
+                    actions = `
+                        <button class="btn btn-sm btn-success" onclick="updateRequest(${req.request_id}, 'Done', ${req.item_id})">✅ Xong</button>
+                        <button class="btn btn-sm btn-outline-secondary" onclick="updateRequest(${req.request_id}, 'Processing', ${req.item_id})">⏳ Xử lý</button>
+                    `;
+                } else if (req.status === 'Done') {
+                    badge = '<span class="badge bg-success">Hoàn thành</span>';
+                } else if (req.status === 'Cancelled') {
+                    badge = '<span class="badge bg-secondary">Đã hủy</span>';
+                } else {
+                    badge = `<span class="badge bg-warning text-dark">${req.status}</span>`;
+                    actions = `<button class="btn btn-sm btn-success" onclick="updateRequest(${req.request_id}, 'Done', ${req.item_id})">✅ Xong</button>`;
+                }
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td><span class="badge bg-primary">${req.apt_code}</span></td>
+                        <td>${req.content}</td>
+                        <td>${badge}</td>
+                        <td>${actions}</td>
+                    </tr>
+                `;
+            });
+        }
+
+        // 3. Tải Xe chờ duyệt
+        async function loadPendingVehicles() {
+            const res = await fetch('http://localhost:3000/api/admin/vehicles-pending');
+            const data = await res.json();
+            const ul = document.getElementById('vehicleList');
+            ul.innerHTML = "";
+
+            if(data.length === 0) {
+                ul.innerHTML = "<li class='list-group-item text-center text-muted'>Không có hồ sơ chờ duyệt</li>";
+                return;
+            }
+
+            data.forEach(v => {
+                let typeText = v.status === 'Pending' ? 'Xin Đăng Ký' : 'Xin Hủy';
+                let typeClass = v.status === 'Pending' ? 'text-primary' : 'text-danger';
+                
+                ul.innerHTML += `
+                    <li class="list-group-item">
+                        <div class="d-flex justify-content-between">
+                            <strong>${v.license_plate}</strong>
+                            <span class="${typeClass} small fw-bold">${typeText}</span>
+                        </div>
+                        <div class="small text-muted mb-2">Căn hộ: ${v.apt_code} | Loại: ${v.type}</div>
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-sm btn-success flex-grow-1" onclick="approveVehicle(${v.vehicle_id}, 'Approve')">Chấp thuận</button>
+                            <button class="btn btn-sm btn-outline-danger flex-grow-1" onclick="approveVehicle(${v.vehicle_id}, 'Reject')">Từ chối</button>
+                        </div>
+                    </li>
+                `;
+            });
+        }
+
+        // --- CÁC HÀM HÀNH ĐỘNG ---
+
+        // Xử lý Yêu cầu
+        async function updateRequest(reqId, status, itemId) {
+            if(!confirm("Xác nhận cập nhật trạng thái?")) return;
+            try {
+                const res = await fetch('http://localhost:3000/api/admin/update-request-status', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ request_id: reqId, status: status, item_id: itemId })
+                });
+                loadRequests(); // Tải lại bảng
+                loadStats();    // Cập nhật số liệu
+            } catch(e) { alert("Lỗi kết nối"); }
+        }
+
+        // Duyệt Xe
+        async function approveVehicle(vehId, action) {
+            if(!confirm("Bạn chắc chắn muốn " + (action==='Approve'?'CHẤP THUẬN':'TỪ CHỐI') + " hồ sơ này?")) return;
+            try {
+                const res = await fetch('http://localhost:3000/api/admin/approve-vehicle', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ vehicle_id: vehId, action: action })
+                });
+                loadPendingVehicles();
+                loadStats();
+            } catch(e) { alert("Lỗi kết nối"); }
+        }
+
+        function logout() {
+            localStorage.clear();
+            window.location.href = "index.html";
+        }
+    </script>
+</body>
+</html>
